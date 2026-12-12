@@ -1,0 +1,72 @@
+# Oche – darts trainer
+
+A free, no-account darts practice app that runs on your phone. It's plain HTML, CSS and JavaScript, so there is **no build step, no server and nothing to pay for**. Your history stays on your device.
+
+## Drills
+| Drill | What it trains | Score |
+|---|---|---|
+| **JDC Challenge** | Shanghai 10–15, one dart at each double + bull, Shanghai 15–20 | Points + grade (White → Gold) |
+| **Bob's 27** | Doubles under pressure, D1 → Bull | Final score (max 1437) |
+| **Around the Clock** | Singles, doubles or trebles, 1 → 20 (+ bull) | Darts taken (lower is better) |
+| **Power Scoring** | 30 darts at T20 or T19 | 3-dart average, treble % |
+| **121 Checkout** | Finishing in 9 darts. Check out and the target goes up one | Checkout % |
+| **Checkout Maths** | Learning routes 2–170, no board needed (spaced repetition) | % known |
+
+Also included:
+- **Coach**: suggests today's session from your weakest area, compared with rough league-player marks (doubles 30%, trebles 20%, 3-dart average 60, 121 checkout 40%). It asks for a JDC re-test each week as your measure.
+- **Stats**: a dartboard heatmap of your hit rate on every double and treble, your best and worst doubles, trend lines, PBs, and history.
+- **Voice scoring** (hands-free): tap 🎙 and call your darts: "treble twenty", "ton forty", "hit", "miss", "single double treble", "game shot", "undo". It uses the browser's built-in speech recognition (best in Chrome on Android). It can also read scores out loud (Settings).
+- Undo on every drill, offline support, installable to your home screen, keeps the screen awake, and backup export/import.
+
+## Run it on your computer
+Double-click `index.html`. Everything works except offline mode and install-to-home-screen, which need https.
+
+Voice needs a real web address. For local testing with voice:
+```
+python3 -m http.server 8000      # then open http://localhost:8000
+```
+
+## Put it on your phone for free (GitHub Pages)
+1. Create a free GitHub account if you don't have one.
+2. Make a new repository, e.g. `oche`. Public repos get free Pages hosting.
+3. Upload the contents of this folder, so `index.html` sits at the top level. Either:
+   - **No tools:** on the repo page, choose *Add file → Upload files*, drag everything in and commit; or
+   - **Git:**
+     ```
+     git init && git add . && git commit -m "Oche v1"
+     git branch -M main
+     git remote add origin https://github.com/<you>/oche.git
+     git push -u origin main
+     ```
+4. Go to repo **Settings → Pages**. Set *Source: Deploy from a branch*, *Branch: main / (root)*, then Save.
+5. After a minute it's live at `https://<you>.github.io/oche/`. Open that on your phone in Chrome, then use *⋮ → Add to Home screen*.
+
+Updates: push changes to GitHub, and the phone picks them up the next time you open the app with signal.
+
+## Your data
+Your sessions are saved in the browser's local storage on the device you use, and nothing is uploaded. **Settings → Export backup** saves a JSON file. Do it now and then, because clearing browser data wipes your history. Import merges a backup back in, which also lets you move between devices.
+
+## Tests
+```
+node --test tests/*.test.js
+```
+These cover Bob's 27 and JDC scoring (including the 3380 max), bust rules, every checkout route 2–170 (each one adds up and finishes on a double), and the voice phrase parser.
+
+## Project layout
+```
+index.html            app shell
+css/styles.css        styles (mobile-first, dark)
+js/logic.js           scoring rules, JDC grades, checkout routes (pure functions, tested)
+js/voice.js           speech → darts parser + browser speech recognition
+js/app.js             screens, drills, stats, coach, storage
+sw.js                 offline cache
+manifest.webmanifest  install-to-home-screen
+icons/                app icons
+tests/                node tests
+```
+
+## Ideas for later
+- Camera auto-scoring (would need a vision model, e.g. TensorFlow.js; still free, but a big job)
+- 501 against a bot, Catch 40, Halve-It, Shanghai
+- Sync between phone and laptop via a free Supabase tier
+- Chained custom sessions ("Bob's 27, then 30 at T20, then 15 checkouts")
