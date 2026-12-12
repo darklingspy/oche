@@ -329,6 +329,77 @@
       }
     },
 
+    x01: {
+      name: 'Family Match', icon: '🏠', noSave: true,
+      voiceHelp: 'Say the visit score: “sixty”, “ton forty”. Finished? “Game shot”.',
+      noUndo: ['key', 'del'],
+      start(o) {
+        return {
+          start: o.start, bestOf: o.legs, legsToWin: Math.ceil(o.legs / 2), doubleOut: o.doubleOut !== false,
+          players: o.players.map(name => ({ name, rem: o.start, legs: 0, last: null })),
+          cur: 0, legStarter: 0, leg: 1, entry: '', msg: '', banner: '', winner: null
+        };
+      },
+      done: s => s.winner !== null,
+      act(s, a, v) {
+        if (a === 'key') { if (s.entry.length < 3) s.entry += v; s.msg = ''; return s; }
+        if (a === 'del') { s.entry = s.entry.slice(0, -1); return s; }
+        const p = s.players[s.cur];
+        if (a === 'out') { s.entry = String(p.rem); a = 'ok'; }
+        if (a !== 'ok') return s;
+        const sc = s.entry === '' ? 0 : parseInt(s.entry, 10);
+        s.entry = '';
+        if (!L.validVisit(sc)) { s.msg = `${sc} isn’t possible with three darts`; return s; }
+        s.banner = ''; s.msg = '';
+        const left = p.rem - sc;
+        if (left === 0) {
+          p.legs++; p.last = sc;
+          if (p.legs >= s.legsToWin) { s.winner = s.cur; say(p.name + ' wins!'); return s; }
+          s.banner = `🎯 ${p.name} wins leg ${s.leg}!`;
+          say('Game shot, ' + p.name);
+          s.leg++;
+          s.legStarter = (s.legStarter + 1) % s.players.length;
+          s.cur = s.legStarter;
+          s.players.forEach(q => { q.rem = s.start; q.last = null; });
+          return s;
+        }
+        if (left < 0 || (s.doubleOut && left === 1)) { p.last = 'Bust'; s.msg = `${p.name}: bust — score stays ${p.rem}`; say('Bust'); }
+        else { p.rem = left; p.last = sc; say(String(sc)); }
+        s.cur = (s.cur + 1) % s.players.length;
+        return s;
+      },
+      voice(s, text) { return GAMES.c121.voice(s, text); },
+      view(s) {
+        const p = s.players[s.cur];
+        const route = s.doubleOut ? L.checkoutRoute(p.rem) : null;
+        return `<p class="eyebrow">${s.start} · Leg ${s.leg} · best of ${s.bestOf}${s.doubleOut ? '' : ' · any finish'}</p>
+          ${s.banner ? `<p class="banner">${esc(s.banner)}</p>` : ''}
+          <div class="players n${s.players.length}">${s.players.map((q, i) => `<div class="pl ${i === s.cur ? 'on' : ''}">
+              <span class="pn">${esc(q.name)}</span><b>${q.rem}</b>
+              ${s.bestOf > 1 ? `<span class="legs">${'●'.repeat(q.legs)}${'○'.repeat(s.legsToWin - q.legs)}</span>` : ''}
+              <small>${q.last === null ? '&nbsp;' : q.last === 'Bust' ? 'Bust' : 'last ' + q.last}</small></div>`).join('')}</div>
+          <p class="throwing">${esc(p.name)} to throw${route ? ` · <span class="route-inline">${route.join(' · ')}</span>` : ''}</p>
+          <div class="entry">${s.entry || '<span class="ph">enter score</span>'}</div>
+          <p class="sub msg">${esc(s.msg) || '&nbsp;'}</p>
+          <div class="pad keypad compact">
+            ${[1, 2, 3, 4, 5, 6, 7, 8, 9].map(d => `<button class="key" data-act="g" data-a="key" data-v="${d}">${d}</button>`).join('')}
+            <button class="key" data-act="g" data-a="del">⌫</button>
+            <button class="key" data-act="g" data-a="key" data-v="0">0</button>
+            <button class="key hit" data-act="g" data-a="ok">Enter</button>
+          </div>
+          <button class="wide hit" data-act="g" data-a="out">Checked out ✓</button>`;
+      },
+      result(s) {
+        const w = s.players[s.winner];
+        return {
+          score: 0, targets: {},
+          headline: `🏆 ${w.name} wins!`,
+          lines: [`${s.start}, best of ${s.bestOf}`].concat(
+            s.bestOf > 1 ? s.players.slice().sort((a, b) => b.legs - a.legs).map(q => `${esc(q.name)}: <b>${q.legs}</b> leg${q.legs === 1 ? '' : 's'}`) : [])
+        };
+      }
+    },
+
     flash: {
       name: 'Checkout Maths', icon: '🧠', higher: true, unit: '%', offBoard: true,
       blurb: 'No board needed. See a score, call your route, reveal the answer. Missed ones come back sooner.',
@@ -425,6 +496,7 @@
   function finish() {
     const def = GAMES[play.id];
     const res = def.result.call(def, play.state, play.opts);
+    if (def.noSave) { lastResult = { noSave: true, res }; ui.screen = 'result'; render(); return; }
     const key = keyOf(play.id, play.opts);
     const prev = db.sessions.filter(s => s.key === key);
     const prevBest = prev.length ? (def.higher ? Math.max(...prev.map(s => s.score)) : Math.min(...prev.map(s => s.score))) : null;
@@ -575,10 +647,28 @@
     return `<div class="card game"><div class="gh"><span class="icon">${g.icon}</span><div><h3>${g.name}</h3><p>${g.blurb}</p></div></div>${btns}</div>`;
   }
 
+  const FAMILY = ['Mike', 'Claire', 'Soph', 'Iris'];
+  function matchSetupView() {
+    const m = ui.match;
+    const seg = (k, vals, lab) => `<div class="seg">${vals.map(v => `<button class="${m[k] === v ? 'on' : ''}" data-act="mset" data-k="${k}" data-v="${v}">${lab ? lab(v) : v}</button>`).join('')}</div>`;
+    return `<header class="bar"><button class="ghost" data-act="nav" data-v="home">‹ Back</button><span class="title">Family Match</span><span class="ghost" style="visibility:hidden">‹ Back</span></header>
+      <main class="setup">
+        <p class="eyebrow">Who’s playing? <span class="muted">Tap in throwing order</span></p>
+        <div class="who">${FAMILY.map(n => { const i = m.players.indexOf(n); return `<button class="who-btn ${i >= 0 ? 'on' : ''}" data-act="mp" data-v="${n}">${i >= 0 ? `<span class="ord">${i + 1}</span>` : ''}${n}</button>`; }).join('')}</div>
+        <p class="eyebrow">Game</p>${seg('start', [301, 501])}
+        <p class="eyebrow">Legs</p>${seg('legs', [1, 3, 5], v => v === 1 ? '1 leg' : 'Best of ' + v)}
+        <label class="toggle"><input type="checkbox" data-act="mdo" ${m.doubleOut ? 'checked' : ''}> Finish on a double</label>
+        <button class="wide big-btn" data-act="mstart" ${m.players.length ? '' : 'disabled'}>${m.players.length ? 'Game on! 🎯' : 'Pick at least one player'}</button>
+        <p class="hint">Just for fun: family games aren’t saved to your stats.</p>
+      </main>`;
+  }
+
   function homeView() {
     const c = coach();
     const recent = db.sessions.slice(-4).reverse();
     return `<header class="top"><h1>Oche</h1><p>Practise with purpose.</p></header>
+      <section class="card family"><div class="gh"><span class="icon">🏠</span><div><h3>Family Match</h3><p>301 or 501 for up to four players. Just for fun: nothing is recorded.</p></div></div>
+        <button class="chip" data-act="msetup">Set up a game</button></section>
       <section class="card coach">
         <p class="eyebrow">Coach</p><h2>${c.title}</h2><p>${c.why}</p>
         <ol class="plan">${c.plan.map(([id, o, why]) => `<li><button data-act="start" data-v="${id}" data-o='${JSON.stringify(o)}'><span>${GAMES[id].icon} ${keyName(keyOf(id, o))}</span><small>${why}</small></button></li>`).join('')}</ol>
@@ -606,6 +696,14 @@
   }
 
   function resultView() {
+    if (lastResult.noSave) {
+      const r = lastResult.res;
+      return `<main class="result"><p class="eyebrow">Family Match</p>
+        <div class="target">${esc(r.headline)}</div>
+        <div class="card">${r.lines.map(l => `<p>${l}</p>`).join('')}</div>
+        <div class="row"><button class="wide" data-act="rematch">Rematch</button><button class="wide ghost" data-act="nav" data-v="home">Done</button></div>
+        <p class="hint">Rematch moves the throwing order round by one.</p></main>`;
+    }
     const { session, res, pb, prevBest, first } = lastResult;
     const def = GAMES[session.game];
     const hist = db.sessions.filter(s => s.key === session.key).map(s => s.score);
@@ -691,6 +789,7 @@
     let html;
     switch (ui.screen) {
       case 'play': html = playView(); break;
+      case 'matchSetup': html = matchSetupView(); break;
       case 'result': html = resultView() + nav(); break;
       case 'stats': html = statsView() + nav(); break;
       case 'chart': html = chartView() + nav(); break;
@@ -721,6 +820,24 @@
       case 'mic': Rec.on ? Rec.stop() : Rec.start(); render(); break;
       case 'del': db.sessions = db.sessions.filter(s => s.id !== v); save(); render(); toast('Session deleted'); break;
       case 'speak': db.settings.speak = el.checked; save(); break;
+      case 'msetup':
+        ui.match = JSON.parse(JSON.stringify(db.settings.match || { players: ['Mike'], start: 501, legs: 3, doubleOut: true }));
+        ui.screen = 'matchSetup'; window.scrollTo(0, 0); render(); break;
+      case 'mp': {
+        const ps = ui.match.players, i = ps.indexOf(v);
+        if (i >= 0) ps.splice(i, 1); else if (ps.length < 4) ps.push(v);
+        render(); break;
+      }
+      case 'mset': ui.match[el.dataset.k] = +v; render(); break;
+      case 'mdo': ui.match.doubleOut = el.checked; break;
+      case 'mstart':
+        db.settings.match = ui.match; save();
+        startGame('x01', JSON.parse(JSON.stringify(ui.match))); window.scrollTo(0, 0); break;
+      case 'rematch': {
+        const o = JSON.parse(JSON.stringify(play.opts));
+        o.players.push(o.players.shift());
+        startGame('x01', o); break;
+      }
       case 'export': {
         const blob = new Blob([JSON.stringify(db, null, 1)], { type: 'application/json' });
         const a = document.createElement('a');
@@ -760,7 +877,7 @@
   });
   document.addEventListener('keydown', e => {
     if (!play || ui.screen !== 'play' || e.target.tagName === 'INPUT') return;
-    if (play.id === 'c121') {
+    if (play.id === 'c121' || play.id === 'x01') {
       if (/^\d$/.test(e.key)) gameAct('key', e.key);
       else if (e.key === 'Backspace') gameAct('del');
       else if (e.key === 'Enter') gameAct('ok');
