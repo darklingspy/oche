@@ -6,7 +6,7 @@
 
   // ---------------- Storage ----------------
   const KEY = 'oche.v1';
-  function emptyDb() { return { sessions: [], flash: {}, settings: { speak: false } }; }
+  function emptyDb() { return { sessions: [], flash: {}, settings: { speak: false, voice: 'announcer' } }; }
   function load() {
     try {
       const d = JSON.parse(localStorage.getItem(KEY));
@@ -33,7 +33,18 @@
     t.textContent = msg; t.classList.add('show');
     clearTimeout(toast._t); toast._t = setTimeout(() => t.classList.remove('show'), 1800);
   }
-  function say(text) { if (db.settings.speak) Rec.say(text); }
+  const Ann = window.OcheAnnouncer;
+  function voiceMode() { return db.settings.voice || (db.settings.speak ? 'phone' : 'announcer'); }
+  function say(text, clips) { Ann.speak(clips || null, text, voiceMode()); }
+  const pid = name => String(name).toLowerCase();
+  // After a visit: "Sixty!" then, if the next thrower is on a finish, "Claire, you require 32"
+  function x01Call(s, first, firstText) {
+    const nx = s.players[s.cur];
+    const on = s.doubleOut ? L.isCheckout(nx.rem) : nx.rem <= 180;
+    const clips = first.slice(), text = [firstText];
+    if (on) { clips.push('req_' + pid(nx.name), 's' + nx.rem); text.push(`${nx.name}, you require ${nx.rem}`); }
+    say(text.join('. '), clips);
+  }
 
   // ---------------- Games ----------------
   const NEIGHBOURS = { 20: [1, 5], 19: [7, 3], 18: [4, 1], 17: [3, 2] };
@@ -354,18 +365,20 @@
         const left = p.rem - sc;
         if (left === 0) {
           p.legs++; p.last = sc;
-          if (p.legs >= s.legsToWin) { s.winner = s.cur; say(p.name + ' wins!'); return s; }
+          if (p.legs >= s.legsToWin) { s.winner = s.cur; say(`Game shot and the match. ${p.name} wins!`, ['gameshot_match', 'wins_' + pid(p.name)]); return s; }
           s.banner = `🎯 ${p.name} wins leg ${s.leg}!`;
-          say('Game shot, ' + p.name);
           s.leg++;
           s.legStarter = (s.legStarter + 1) % s.players.length;
           s.cur = s.legStarter;
           s.players.forEach(q => { q.rem = s.start; q.last = null; });
+          say(`Game shot and the leg. ${s.players[s.cur].name} to throw first`, ['gameshot_leg', 'first_' + pid(s.players[s.cur].name)]);
           return s;
         }
-        if (left < 0 || (s.doubleOut && left === 1)) { p.last = 'Bust'; s.msg = `${p.name}: bust — score stays ${p.rem}`; say('Bust'); }
-        else { p.rem = left; p.last = sc; say(String(sc)); }
+        const bust = left < 0 || (s.doubleOut && left === 1);
+        if (bust) { p.last = 'Bust'; s.msg = `${p.name}: bust — score stays ${p.rem}`; }
+        else { p.rem = left; p.last = sc; }
         s.cur = (s.cur + 1) % s.players.length;
+        x01Call(s, [bust ? 'bust' : 's' + sc], bust ? 'Bust' : sc === 0 ? 'No score' : String(sc));
         return s;
       },
       voice(s, text) { return GAMES.c121.voice(s, text); },
@@ -767,7 +780,10 @@
     const n = db.sessions.length;
     return `<header class="top"><h1>Settings</h1></header>
       <section class="card"><h3>Voice</h3>
-        <label class="toggle"><input type="checkbox" data-act="speak" ${db.settings.speak ? 'checked' : ''}> Read scores out loud</label>
+        <p class="eyebrow" style="margin-top:12px">Call the scores</p>
+        <div class="seg">${[['announcer', '🎤 Announcer'], ['phone', '📱 Phone voice'], ['off', 'Off']].map(([k, l]) => `<button class="${voiceMode() === k ? 'on' : ''}" data-act="vmode" data-v="${k}">${l}</button>`).join('')}</div>
+        <p class="sub">${Ann.ready ? `Announcer voice installed (${esc(Ann.voice || 'Kokoro')}, ${Ann.have.size} clips).` : 'Announcer clips aren’t installed yet, so the phone’s voice is used instead.'}</p>
+        <button class="wide ghost" data-act="vtest">▶ Test: “One hundred and eighty!”</button>
         <p class="sub">${Rec.supported ? 'Voice scoring works in this browser. The first time, allow microphone access.' : 'This browser has no speech recognition. Use Chrome (Android or desktop) for hands-free scoring.'}</p>
       </section>
       <section class="card"><h3>Your data</h3>
@@ -819,7 +835,8 @@
       case 'again': startGame(play.id, play.opts); break;
       case 'mic': Rec.on ? Rec.stop() : Rec.start(); render(); break;
       case 'del': db.sessions = db.sessions.filter(s => s.id !== v); save(); render(); toast('Session deleted'); break;
-      case 'speak': db.settings.speak = el.checked; save(); break;
+      case 'vmode': db.settings.voice = v; save(); render(); break;
+      case 'vtest': say('One hundred and eighty!', ['s180']); break;
       case 'msetup':
         ui.match = JSON.parse(JSON.stringify(db.settings.match || { players: ['Mike'], start: 501, legs: 3, doubleOut: true }));
         ui.screen = 'matchSetup'; window.scrollTo(0, 0); render(); break;
@@ -832,11 +849,15 @@
       case 'mdo': ui.match.doubleOut = el.checked; break;
       case 'mstart':
         db.settings.match = ui.match; save();
-        startGame('x01', JSON.parse(JSON.stringify(ui.match))); window.scrollTo(0, 0); break;
+        startGame('x01', JSON.parse(JSON.stringify(ui.match))); window.scrollTo(0, 0);
+        say(`${ui.match.players[0]} to throw first. Game on!`, ['first_' + pid(ui.match.players[0]), 'gameon']);
+        break;
       case 'rematch': {
         const o = JSON.parse(JSON.stringify(play.opts));
         o.players.push(o.players.shift());
-        startGame('x01', o); break;
+        startGame('x01', o);
+        say(`${o.players[0]} to throw first. Game on!`, ['first_' + pid(o.players[0]), 'gameon']);
+        break;
       }
       case 'export': {
         const blob = new Blob([JSON.stringify(db, null, 1)], { type: 'application/json' });
