@@ -18,7 +18,7 @@ import wave
 from pathlib import Path
 
 PLAYERS = {  # file id -> how to say it (spelt for pronunciation)
-    'mike': 'Mike', 'claire': 'Claire', 'soph': 'Soff', 'iris': 'Iris',
+    'mike': 'Mike', 'claire': 'Claire', 'sophia': 'Sophia', 'iris': 'Iris',
 }
 
 ONES = ['zero', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine', 'ten', 'eleven', 'twelve',

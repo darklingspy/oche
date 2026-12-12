@@ -660,7 +660,7 @@
     return `<div class="card game"><div class="gh"><span class="icon">${g.icon}</span><div><h3>${g.name}</h3><p>${g.blurb}</p></div></div>${btns}</div>`;
   }
 
-  const FAMILY = ['Mike', 'Claire', 'Soph', 'Iris'];
+  const FAMILY = ['Mike', 'Claire', 'Sophia', 'Iris'];
   function matchSetupView() {
     const m = ui.match;
     const seg = (k, vals, lab) => `<div class="seg">${vals.map(v => `<button class="${m[k] === v ? 'on' : ''}" data-act="mset" data-k="${k}" data-v="${v}">${lab ? lab(v) : v}</button>`).join('')}</div>`;
@@ -839,6 +839,7 @@
       case 'vtest': say('One hundred and eighty!', ['s180']); break;
       case 'msetup':
         ui.match = JSON.parse(JSON.stringify(db.settings.match || { players: ['Mike'], start: 501, legs: 3, doubleOut: true }));
+        ui.match.players = ui.match.players.map(n => n === 'Soph' ? 'Sophia' : n);
         ui.screen = 'matchSetup'; window.scrollTo(0, 0); render(); break;
       case 'mp': {
         const ps = ui.match.players, i = ps.indexOf(v);
