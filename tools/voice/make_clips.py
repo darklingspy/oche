@@ -122,7 +122,10 @@ def main():
         wav = out / f'{cid}.wav'
         write_wav(wav, samples, rate)
         if ffmpeg:
-            subprocess.run([ffmpeg, '-y', '-loglevel', 'error', '-i', str(wav), '-ac', '1', '-b:a', '64k', str(out / f'{cid}.mp3')], check=True)
+            # Loud and clear for a noisy room, with a short breath after each call
+            subprocess.run([ffmpeg, '-y', '-loglevel', 'error', '-i', str(wav),
+                            '-af', 'loudnorm=I=-14:TP=-1.0:LRA=11,apad=pad_dur=0.12', '-ar', '24000',
+                            '-ac', '1', '-b:a', '64k', str(out / f'{cid}.mp3')], check=True)
             wav.unlink()
         made.append(cid)
         print(f'{cid:16} {text}', flush=True)
