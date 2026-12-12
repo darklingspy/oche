@@ -25,6 +25,7 @@ The scores are called by a free **Kokoro** voice (Apache-2.0), British male `bm_
 
 - The clips are made by **GitHub Actions** (free for public repos): `.github/workflows/voice.yml` runs `tools/voice/make_clips.py` whenever that script changes.
 - **Try another voice:** repo → *Actions* → *Generate announcer voice* → *Run workflow*, then type e.g. `bm_lewis`, `bf_emma` or `bf_isabella`.
+- **Excitement builds with the score:** under 60 is called flat and a little quieter. From 60 up to 179 each score gets slower, slightly higher, louder, with a touch of arena echo from about 120. 180 gets the full treatment. Tweak it in `score_clip()` in `tools/voice/make_clips.py`.
 - **Change the wording or the player names:** edit `clip_list()` / `PLAYERS` in `tools/voice/make_clips.py` and push.
 - In the app, **Settings → Call the scores** switches between Announcer, Phone voice and Off. Any clip that's missing falls back to the phone's own voice.
 

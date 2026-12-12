@@ -36,34 +36,70 @@ def words(n):
     return ONES[n // 100] + ' hundred' + ('' if rest == 0 else ' and ' + words(rest))
 
 
+# ---- Excitement --------------------------------------------------------------
+# Kokoro has no "excitement" dial, so each score gets its own delivery:
+#   under 60  : flat full stop, a little quieter
+#   60 -> 179 : builds smoothly - slower, slightly higher, louder, and from ~120 a hint of arena echo
+#   180       : the big one - slowest, highest, loudest, biggest echo
+# fx keys: pitch (semitones up), gain (dB after loudness matching), echo (0 = none .. 1 = big arena)
+CALM = {'pitch': 0.0, 'gain': -4.0, 'echo': 0.0}
+
+
+def excitement(n):
+    """0.0 for scores under 60, rising to 1.0 at 179."""
+    return 0.0 if n < 60 else min(1.0, (n - 60) / 119)
+
+
+def score_clip(n):
+    if n == 180:
+        return ('s180', 'One hundred... and eighty!', 0.74, {'pitch': 2.2, 'gain': 3.0, 'echo': 1.0})
+    text = words(n).capitalize()
+    if n < 60:
+        return (f's{n}', text + '.', 1.0, CALM)
+    e = excitement(n)
+    return (f's{n}', text + '!', round(0.97 - 0.13 * e, 3),
+            {'pitch': round(1.4 * e, 2), 'gain': round(-1.5 + 3.0 * e, 2), 'echo': round(max(0.0, (e - 0.5) * 1.2), 2)})
+
+
 def clip_list():
-    """(id, text, speed) for every clip the app can use."""
-    clips = [('s0', 'No score.', 1.0)]
-    for n in range(1, 221):
-        text = words(n).capitalize()
-        if n == 180:
-            clips.append(('s180', 'One hundred... and eighty!', 0.78))
-        elif n >= 100:
-            clips.append((f's{n}', text + '!', 0.9))
-        else:
-            clips.append((f's{n}', text + '.', 0.95))
+    """(id, text, speed, fx) for every clip the app can use."""
+    clips = [('s0', 'No score.', 1.0, CALM)]
+    clips += [score_clip(n) for n in range(1, 221)]
+    plain = {'pitch': 0.0, 'gain': 0.0, 'echo': 0.0}
     clips += [
-        ('bust', 'Bust!', 0.95),
-        ('gameshot', 'Game shot!', 0.9),
-        ('gameshot_leg', 'Game shot, and the leg!', 0.88),
-        ('gameshot_match', 'Game shot, and the match!', 0.85),
-        ('gameon', 'Game on!', 0.9),
-        ('left', 'left.', 1.0),
-        ('shanghai', 'Shanghai!', 0.9),
-        ('pb', 'Personal best!', 0.95),
+        ('bust', 'Bust!', 0.95, {'pitch': 0.0, 'gain': -1.0, 'echo': 0.0}),
+        ('gameshot', 'Game shot!', 0.9, {'pitch': 0.6, 'gain': 1.0, 'echo': 0.3}),
+        ('gameshot_leg', 'Game shot, and the leg!', 0.86, {'pitch': 0.8, 'gain': 1.5, 'echo': 0.4}),
+        ('gameshot_match', 'Game shot, and the match!', 0.8, {'pitch': 1.6, 'gain': 3.0, 'echo': 0.9}),
+        ('gameon', 'Game on!', 0.9, {'pitch': 0.8, 'gain': 1.5, 'echo': 0.4}),
+        ('left', 'left.', 1.0, plain),
+        ('shanghai', 'Shanghai!', 0.85, {'pitch': 1.4, 'gain': 2.5, 'echo': 0.7}),
+        ('pb', 'Personal best!', 0.9, {'pitch': 1.0, 'gain': 2.0, 'echo': 0.5}),
     ]
     for pid, name in PLAYERS.items():
         clips += [
-            (f'req_{pid}', f'{name}, you require', 0.95),
-            (f'first_{pid}', f'{name} to throw first.', 0.95),
-            (f'wins_{pid}', f'{name} wins!', 0.9),
+            (f'req_{pid}', f'{name}, you require', 0.95, plain),
+            (f'first_{pid}', f'{name} to throw first.', 0.95, plain),
+            (f'wins_{pid}', f'{name} wins!', 0.85, {'pitch': 1.6, 'gain': 3.0, 'echo': 0.9}),
         ]
     return clips
+
+
+def fx_filter(fx, rate):
+    """ffmpeg audio filter chain for one clip's delivery."""
+    parts = []
+    if fx['pitch']:
+        r = 2 ** (fx['pitch'] / 12)  # raise pitch, keep the same speed
+        parts += [f'asetrate={rate * r:.0f}', f'aresample={rate}', f'atempo={1 / r:.5f}']
+    if fx['echo'] > 0:
+        e = fx['echo']
+        parts += ['apad=pad_dur=0.45',
+                  f'aecho=0.85:0.75:{55 + 45 * e:.0f}|{110 + 90 * e:.0f}:{0.12 + 0.2 * e:.2f}|{0.06 + 0.14 * e:.2f}']
+    parts += ['loudnorm=I=-15:TP=-1.5:LRA=11', f'volume={fx["gain"]}dB', 'alimiter=limit=0.95:level=false',
+              # cut the silent tail left by the echo, then a short breath before the next call
+              'areverse', 'silenceremove=start_periods=1:start_threshold=-50dB', 'areverse',
+              'apad=pad_dur=0.12', f'aresample={rate}']
+    return ','.join(parts)
 
 
 def trim(samples, rate, thresh=0.01, pad_ms=40):
@@ -114,7 +150,7 @@ def main():
     only = set(args.only.split(',')) if args.only else None
 
     made = []
-    for cid, text, speed in clip_list():
+    for cid, text, speed, fx in clip_list():
         if only and cid not in only:
             made.append(cid)
             continue
@@ -122,10 +158,8 @@ def main():
         wav = out / f'{cid}.wav'
         write_wav(wav, samples, rate)
         if ffmpeg:
-            # Loud and clear for a noisy room, with a short breath after each call
-            subprocess.run([ffmpeg, '-y', '-loglevel', 'error', '-i', str(wav),
-                            '-af', 'loudnorm=I=-14:TP=-1.0:LRA=11,apad=pad_dur=0.12', '-ar', '24000',
-                            '-ac', '1', '-b:a', '64k', str(out / f'{cid}.mp3')], check=True)
+            subprocess.run([ffmpeg, '-y', '-loglevel', 'error', '-i', str(wav), '-af', fx_filter(fx, rate),
+                           '-ac', '1', '-b:a', '64k', str(out / f'{cid}.mp3')], check=True)
             wav.unlink()
         made.append(cid)
         print(f'{cid:16} {text}', flush=True)
