@@ -669,7 +669,7 @@
       <main class="setup">
         <p class="eyebrow">Who’s playing? <span class="muted">Tap in throwing order</span></p>
         <div class="who">${FAMILY.map(n => { const i = m.players.indexOf(n); return `<button class="who-btn ${i >= 0 ? 'on' : ''}" data-act="mp" data-v="${n}">${i >= 0 ? `<span class="ord">${i + 1}</span>` : ''}${n}</button>`; }).join('')}</div>
-        <p class="eyebrow">Game</p>${seg('start', [301, 501])}
+        <p class="eyebrow">Game</p>${seg('start', [201, 301, 501])}
         <p class="eyebrow">Legs</p>${seg('legs', [1, 3, 5], v => v === 1 ? '1 leg' : 'Best of ' + v)}
         <label class="toggle"><input type="checkbox" data-act="mdo" ${m.doubleOut ? 'checked' : ''}> Finish on a double</label>
         <button class="wide big-btn" data-act="mstart" ${m.players.length ? '' : 'disabled'}>${m.players.length ? 'Game on! 🎯' : 'Pick at least one player'}</button>
@@ -681,7 +681,7 @@
     const c = coach();
     const recent = db.sessions.slice(-4).reverse();
     return `<header class="top"><h1>Oche</h1><p>Practise with purpose.</p></header>
-      <section class="card family"><div class="gh"><span class="icon">🏠</span><div><h3>Family Match</h3><p>301 or 501 for up to six players. Just for fun: nothing is recorded.</p></div></div>
+      <section class="card family"><div class="gh"><span class="icon">🏠</span><div><h3>Family Match</h3><p>201, 301 or 501 for up to six players. Just for fun: nothing is recorded.</p></div></div>
         <button class="chip" data-act="msetup">Set up a game</button></section>
       <section class="card coach">
         <p class="eyebrow">Coach</p><h2>${c.title}</h2><p>${c.why}</p>
