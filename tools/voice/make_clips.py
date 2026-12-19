@@ -19,6 +19,7 @@ from pathlib import Path
 
 PLAYERS = {  # file id -> how to say it (spelt for pronunciation)
     'mike': 'Mike', 'claire': 'Claire', 'sophia': 'Sophia', 'iris': 'Iris',
+    'kev': 'Kev', 'jamie': 'Jamie',
 }
 
 ONES = ['zero', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine', 'ten', 'eleven', 'twelve',

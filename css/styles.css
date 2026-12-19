@@ -161,6 +161,8 @@ small { color: var(--muted); }
 .players.n2 { grid-template-columns: 1fr 1fr; }
 .players.n3 { grid-template-columns: repeat(3, 1fr); }
 .players.n4 { grid-template-columns: 1fr 1fr; }
+.players.n5, .players.n6 { grid-template-columns: repeat(3, 1fr); }
+.players.n5 .pl b, .players.n6 .pl b { font-size: 30px; }
 .pl { background: var(--card); border: 2px solid var(--line); border-radius: 14px; padding: 8px 6px; display: flex; flex-direction: column; align-items: center; opacity: .7; transition: .15s; }
 .pl.on { border-color: var(--accent); background: #13241a; opacity: 1; }
 .pl .pn { font-weight: 700; font-size: 15px; }

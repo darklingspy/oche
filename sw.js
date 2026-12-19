@@ -1,5 +1,5 @@
 // Offline support: cache the app shell, serve it when there's no signal at the board.
-const CACHE = 'oche-v3';
+const CACHE = 'oche-v4';
 const FILES = ['./', 'index.html', 'css/styles.css', 'js/logic.js', 'js/voice.js', 'js/announcer.js', 'js/app.js', 'manifest.webmanifest',
   'icons/icon.svg', 'icons/icon-192.png', 'icons/icon-512.png', 'icons/maskable-512.png'];
 self.addEventListener('install', e => { e.waitUntil(caches.open(CACHE).then(c => c.addAll(FILES))); self.skipWaiting(); });

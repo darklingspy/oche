@@ -660,7 +660,8 @@
     return `<div class="card game"><div class="gh"><span class="icon">${g.icon}</span><div><h3>${g.name}</h3><p>${g.blurb}</p></div></div>${btns}</div>`;
   }
 
-  const FAMILY = ['Mike', 'Claire', 'Sophia', 'Iris'];
+  const FAMILY = ['Mike', 'Claire', 'Sophia', 'Iris', 'Kev', 'Jamie'];
+  const MAX_PLAYERS = 6;
   function matchSetupView() {
     const m = ui.match;
     const seg = (k, vals, lab) => `<div class="seg">${vals.map(v => `<button class="${m[k] === v ? 'on' : ''}" data-act="mset" data-k="${k}" data-v="${v}">${lab ? lab(v) : v}</button>`).join('')}</div>`;
@@ -680,7 +681,7 @@
     const c = coach();
     const recent = db.sessions.slice(-4).reverse();
     return `<header class="top"><h1>Oche</h1><p>Practise with purpose.</p></header>
-      <section class="card family"><div class="gh"><span class="icon">🏠</span><div><h3>Family Match</h3><p>301 or 501 for up to four players. Just for fun: nothing is recorded.</p></div></div>
+      <section class="card family"><div class="gh"><span class="icon">🏠</span><div><h3>Family Match</h3><p>301 or 501 for up to six players. Just for fun: nothing is recorded.</p></div></div>
         <button class="chip" data-act="msetup">Set up a game</button></section>
       <section class="card coach">
         <p class="eyebrow">Coach</p><h2>${c.title}</h2><p>${c.why}</p>
@@ -843,7 +844,7 @@
         ui.screen = 'matchSetup'; window.scrollTo(0, 0); render(); break;
       case 'mp': {
         const ps = ui.match.players, i = ps.indexOf(v);
-        if (i >= 0) ps.splice(i, 1); else if (ps.length < 4) ps.push(v);
+        if (i >= 0) ps.splice(i, 1); else if (ps.length < MAX_PLAYERS) ps.push(v);
         render(); break;
       }
       case 'mset': ui.match[el.dataset.k] = +v; render(); break;
