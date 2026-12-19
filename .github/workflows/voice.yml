@@ -36,8 +36,11 @@ jobs:
         run: |
           sudo apt-get update -qq
           sudo apt-get install -y -qq espeak-ng ffmpeg
-          pip install --quiet torch --index-url https://download.pytorch.org/whl/cpu
-          pip install --quiet "kokoro>=0.9.4"
+          # Pinned: newer PyTorch releases broke Kokoro's text tools (Dec 2026). Bump deliberately, not by accident.
+          echo "torch==2.7.1" > /tmp/constraints.txt
+          pip install --quiet torch==2.7.1 --index-url https://download.pytorch.org/whl/cpu
+          pip install --quiet -c /tmp/constraints.txt "kokoro>=0.9.4"
+          pip list 2>/dev/null | grep -iE "^(torch|kokoro|misaki|spacy|curated|numpy|transformers) " 
 
       - name: Make clips
         run: python tools/voice/make_clips.py --voice "${{ github.event.inputs.voice || 'bm_george' }}" --out audio
