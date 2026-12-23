@@ -415,7 +415,7 @@
 
     cricket: {
       name: 'Cricket', icon: '🏏', noSave: true,
-      voiceHelp: 'Call each dart: “treble twenty”, “double sixteen”, “bull”, “miss”. “Next” ends the turn.',
+      voiceHelp: 'Call each dart: “treble twenty”, “bull”, “miss”. Asked where it counts? Say “number” or “trebles”. “Next” ends the turn.',
       noUndo: ['mult'],
       start(o) {
         const cats = ['20', '19', '18', '17', '16', '15'].concat(o.dt ? ['D', 'T'] : [], ['B']);
@@ -437,31 +437,55 @@
       },
       shut: (s, c) => s.marks[0][c] >= 3 && s.marks[1][c] >= 3,
       allIn: (s, t) => s.cats.every(c => s.marks[t][c] >= 3),
+      // What a dart would do if counted on this target (no changes made)
+      preview(s, t, opt) {
+        const own = s.marks[t][opt.cat], o = 1 - t;
+        const used = Math.min(opt.marks, Math.max(0, 3 - own));
+        const pts = (opt.marks - used) > 0 && s.marks[o][opt.cat] < 3 ? (opt.marks - used) * opt.unit : 0;
+        return { used, pts, opens: own < 3 && own + used >= 3 };
+      },
       act(s, a, v) {
         if (s.winner !== null) return s;
         if (a === 'mult') { s.mult = s.mult === v ? 'S' : v; return s; }
-        if (a === 'end') { while (s.darts.length < 3) s.darts.push({ label: '–', note: '', pts: 0, did: false }); return this.endVisit(s); }
-        if (a !== 'dart') return s;
-        const [m, nn] = String(v).split(':'), n = +nn, t = s.cur, o = 1 - t;
-        const d = { label: m === 'M' ? 'Miss' : V.dartLabel({ m, n }), note: '', pts: 0, did: false };
+        if (a === 'end') {
+          if (s.pending) return s;
+          while (s.darts.length < 3) s.darts.push({ label: '–', note: '', pts: 0, did: false });
+          return this.endVisit(s);
+        }
+        if (a === 'pick') {
+          // The thrower has called where an either-way dart counts
+          if (!s.pending) return s;
+          const opt = s.pending.opts.find(c => c.cat === v);
+          if (!opt) return s;
+          const label = s.pending.label;
+          s.pending = null;
+          return this.score(s, label, opt);
+        }
+        if (a !== 'dart' || s.pending) return s;
+        const [m, nn] = String(v).split(':'), n = +nn;
+        const label = m === 'M' ? 'Miss' : V.dartLabel({ m, n });
         s.flash = '';
-        const opt = m === 'M' ? null : this.choices(s, m, n).find(c => !this.shut(s, c.cat));
+        const live = m === 'M' ? [] : this.choices(s, m, n).filter(c => !this.shut(s, c.cat));
+        s.mult = 'S';
+        if (live.length > 1) { s.pending = { label, opts: live }; return s; } // e.g. T20: 20s or Trebles?
+        return this.score(s, label, live[0] || null, m !== 'M');
+      },
+      score(s, label, opt, wasHit) {
+        const t = s.cur, o = 1 - t;
+        const d = { label, note: '', pts: 0, did: false };
         if (opt) {
-          const own = s.marks[t][opt.cat];
-          const used = Math.min(opt.marks, Math.max(0, 3 - own));
-          const extra = opt.marks - used;
+          const own = s.marks[t][opt.cat], pv = this.preview(s, t, opt);
           s.marks[t][opt.cat] = Math.min(3, own + opt.marks);
-          if (extra > 0 && s.marks[o][opt.cat] < 3) { d.pts = extra * opt.unit; s.pts[t] += d.pts; }
+          d.pts = pv.pts; s.pts[t] += pv.pts;
           const name = this.catName(opt.cat);
           d.did = true;
           d.note = d.pts ? `+${d.pts}` : name;
-          if (own < 3 && s.marks[t][opt.cat] >= 3) {
+          if (pv.opens) {
             s.flash = s.marks[o][opt.cat] >= 3 ? `${name} closed` : `${name} open!`;
             if (d.pts) d.note = `open +${d.pts}`;
           }
-        } else if (m !== 'M') d.note = 'no score';
+        } else if (wasHit) d.note = 'no score';
         s.darts.push(d);
-        s.mult = 'S';
         // Close the board with at least as many points as the other team to win
         for (const x of [t, o]) {
           if (this.allIn(s, x) && s.pts[x] >= s.pts[1 - x]) {
@@ -485,6 +509,14 @@
         return s;
       },
       voice(s, text) {
+        if (s.pending) {
+          const has = c => s.pending.opts.some(o => o.cat === c);
+          if (V.has(text, /\btrebles?\b/) && has('T')) return [['pick', 'T']];
+          if (V.has(text, /\bdoubles?\b/) && has('D')) return [['pick', 'D']];
+          const num = s.pending.opts.find(o => /^\d+$/.test(o.cat));
+          if (num && (V.has(text, /\b(number|numbers)\b/) || V.firstNumber(text) === +num.cat)) return [['pick', num.cat]];
+          return [];
+        }
         if (V.has(text, /\b(next|end turn|that's it|done)\b/)) return [['end']];
         return V.parseDarts(text).slice(0, 3 - s.darts.length).map(d => ['dart', d.m + ':' + d.n]);
       },
@@ -505,7 +537,11 @@
           <div class="cboard">${rows}</div>
           <p class="throwing">${esc(thrower)} to throw · dart ${Math.min(s.darts.length + 1, 3)}${s.flash ? ` · <span class="route-inline">${esc(s.flash)}</span>` : ''}</p>
           <div class="slots cslots">${[0, 1, 2].map(k => { const d = s.darts[k]; return `<span class="slot ${d ? 'filled' : ''}">${d ? `${d.label}${d.note ? ` <small>${esc(d.note)}</small>` : ''}` : ''}</span>`; }).join('')}</div>
-          <div class="seg mults">${[['S', 'Single'], ['D', 'Double'], ['T', 'Treble']].map(([k, l]) => `<button class="${m === k ? 'on' : ''}" data-act="g" data-a="mult" data-v="${k}">${l}</button>`).join('')}</div>
+          ${s.pending ? `<div class="pickbox"><p class="eyebrow">${esc(s.pending.label)} — ${esc(thrower)}, where does it count?</p>
+            <div class="pad pad2">${s.pending.opts.map(c => { const pv = this.preview(s, s.cur, c);
+              const what = (pv.used ? `${pv.used} mark${pv.used > 1 ? 's' : ''}` : '') + (pv.used && pv.pts ? ' + ' : '') + (pv.pts ? `${pv.pts} pts` : '') + (pv.opens ? ' · opens' : '');
+              return `<button class="key pick" data-act="g" data-a="pick" data-v="${c.cat}">${/^\d+$/.test(c.cat) ? `${c.marks} × ${c.cat}` : `1 × ${this.catName(c.cat).replace(/s$/, '')}`}<small>${what || 'no effect'}</small></button>`; }).join('')}</div>
+            <p class="hint">Wrong dart? Tap Undo.</p></div>` : `          <div class="seg mults">${[['S', 'Single'], ['D', 'Double'], ['T', 'Treble']].map(([k, l]) => `<button class="${m === k ? 'on' : ''}" data-act="g" data-a="mult" data-v="${k}">${l}</button>`).join('')}</div>
           <div class="pad cpad6">${[20, 19, 18, 17, 16, 15].map(num).join('')}</div>
           ${s.dt && m !== 'S' ? `<div class="pad cpad7">${[1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14].map(num).join('')}</div>` : ''}
           <div class="pad cpad4">
@@ -513,7 +549,7 @@
             <button class="key" data-act="g" data-a="dart" data-v="D:25">Bull</button>
             <button class="key miss" data-act="g" data-a="dart" data-v="M:0">Miss</button>
             <button class="key" data-act="g" data-a="end">Next ›</button>
-          </div>`;
+          </div>`}`;
       },
       result(s) {
         const w = s.winner, tn = t => esc(s.teams[t].join(' & '));
@@ -793,7 +829,7 @@
           <p>Targets: 20 down to 15${c.dt ? ', Doubles (any double), Trebles (any treble)' : ''} and Bull. A single is one mark, a double two, a treble three; outer bull one, bull two.</p>
           <p>Three marks <b>opens</b> a target for your team, and every extra mark scores. When the other team gets three too, it’s <b>closed</b> for everyone.</p>
           <p>First team to get three on everything, with at least as many points, wins.</p>
-          ${c.dt ? '<p class="sub">A double or treble on 15–20 counts on its number. Once that number’s closed it counts towards Doubles or Trebles instead.</p>' : ''}
+          ${c.dt ? '<p class="sub">A double or treble on 15–20 can count either way: the thrower calls it, e.g. a treble 20 is three 20s or one Treble. If only one of them still counts, it goes there automatically.</p>' : ''}
         </div>
       </main>`;
   }
