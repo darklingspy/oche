@@ -14,6 +14,8 @@ A free, no-account darts practice app that runs on your phone. It's plain HTML, 
 
 **Family Match**: 201, 301 or 501 for 1–6 players (Mike, Claire, Sophia, Iris, Kev, Jamie), with 1 leg or best of 3 or 5. Players are picked in throwing order and the leg starter rotates each leg. Visits are entered on a number pad, with bust and double-out rules (double-out can be switched off for younger players) and a checkout route for whoever's throwing. Undo works, and Rematch rotates the order. Family games aren't recorded in stats.
 
+**Cricket** (family, not recorded): two teams picked from the six players, alternating throwers within each team. Targets are 20–15, Bull and, optionally, Doubles (any double) and Trebles (any treble). Three marks opens a target for your team and extra marks score; once the other team also has three, it's closed for everyone. First team to have everything open with at least as many points wins. A double or treble on 15–20 counts on its number until that number is closed, then towards Doubles/Trebles.
+
 Also included:
 - **Coach**: suggests today's session from your weakest area, compared with rough league-player marks (doubles 30%, trebles 20%, 3-dart average 60, 121 checkout 40%). It asks for a JDC re-test each week as your measure.
 - **Stats**: a dartboard heatmap of your hit rate on every double and treble, your best and worst doubles, trend lines, PBs, and history.

@@ -413,6 +413,118 @@
       }
     },
 
+    cricket: {
+      name: 'Cricket', icon: '🏏', noSave: true,
+      voiceHelp: 'Call each dart: “treble twenty”, “double sixteen”, “bull”, “miss”. “Next” ends the turn.',
+      noUndo: ['mult'],
+      start(o) {
+        const cats = ['20', '19', '18', '17', '16', '15'].concat(o.dt ? ['D', 'T'] : [], ['B']);
+        const zero = () => Object.fromEntries(cats.map(c => [c, 0]));
+        return { cats, dt: !!o.dt, teams: o.teams, marks: [zero(), zero()], pts: [0, 0], cur: 0, idx: [0, 0],
+          darts: [], mult: 'S', winner: null, last: ['', ''], round: 1, flash: '' };
+      },
+      done: s => s.winner !== null,
+      catName: c => ({ D: 'Doubles', T: 'Trebles', B: 'Bull' }[c] || c),
+      // Where a dart can count. A double/treble on 15–20 counts on its number first; once that
+      // number is closed for everyone it moves to the Doubles/Trebles bed instead.
+      choices(s, m, n) {
+        const v = n * (m === 'T' ? 3 : m === 'D' ? 2 : 1), out = [];
+        if (n >= 15 && n <= 20) out.push({ cat: String(n), marks: m === 'T' ? 3 : m === 'D' ? 2 : 1, unit: n });
+        if (n === 25) out.push({ cat: 'B', marks: m === 'D' ? 2 : 1, unit: 25 });
+        if (s.dt && n <= 20 && m === 'D') out.push({ cat: 'D', marks: 1, unit: v });
+        if (s.dt && n <= 20 && m === 'T') out.push({ cat: 'T', marks: 1, unit: v });
+        return out;
+      },
+      shut: (s, c) => s.marks[0][c] >= 3 && s.marks[1][c] >= 3,
+      allIn: (s, t) => s.cats.every(c => s.marks[t][c] >= 3),
+      act(s, a, v) {
+        if (s.winner !== null) return s;
+        if (a === 'mult') { s.mult = s.mult === v ? 'S' : v; return s; }
+        if (a === 'end') { while (s.darts.length < 3) s.darts.push({ label: '–', note: '', pts: 0, did: false }); return this.endVisit(s); }
+        if (a !== 'dart') return s;
+        const [m, nn] = String(v).split(':'), n = +nn, t = s.cur, o = 1 - t;
+        const d = { label: m === 'M' ? 'Miss' : V.dartLabel({ m, n }), note: '', pts: 0, did: false };
+        s.flash = '';
+        const opt = m === 'M' ? null : this.choices(s, m, n).find(c => !this.shut(s, c.cat));
+        if (opt) {
+          const own = s.marks[t][opt.cat];
+          const used = Math.min(opt.marks, Math.max(0, 3 - own));
+          const extra = opt.marks - used;
+          s.marks[t][opt.cat] = Math.min(3, own + opt.marks);
+          if (extra > 0 && s.marks[o][opt.cat] < 3) { d.pts = extra * opt.unit; s.pts[t] += d.pts; }
+          const name = this.catName(opt.cat);
+          d.did = true;
+          d.note = d.pts ? `+${d.pts}` : name;
+          if (own < 3 && s.marks[t][opt.cat] >= 3) {
+            s.flash = s.marks[o][opt.cat] >= 3 ? `${name} closed` : `${name} open!`;
+            if (d.pts) d.note = `open +${d.pts}`;
+          }
+        } else if (m !== 'M') d.note = 'no score';
+        s.darts.push(d);
+        s.mult = 'S';
+        // Close the board with at least as many points as the other team to win
+        for (const x of [t, o]) {
+          if (this.allIn(s, x) && s.pts[x] >= s.pts[1 - x]) {
+            s.winner = x;
+            say('Game shot and the match!', ['gameshot_match']);
+            return s;
+          }
+        }
+        if (s.darts.length >= 3) return this.endVisit(s);
+        return s;
+      },
+      endVisit(s) {
+        const t = s.cur, who = s.teams[t][s.idx[t]];
+        const vp = s.darts.reduce((x, d) => x + d.pts, 0);
+        s.last[t] = `${who}: ${s.darts.map(d => d.label).join(' ')}${vp ? ` · +${vp}` : ''}`;
+        if (vp) say(String(vp)); else if (!s.darts.some(d => d.did)) say('No score');
+        s.idx[t] = (s.idx[t] + 1) % s.teams[t].length;
+        s.cur = 1 - t;
+        if (s.cur === 0) s.round++;
+        s.darts = []; s.mult = 'S';
+        return s;
+      },
+      voice(s, text) {
+        if (V.has(text, /\b(next|end turn|that's it|done)\b/)) return [['end']];
+        return V.parseDarts(text).slice(0, 3 - s.darts.length).map(d => ['dart', d.m + ':' + d.n]);
+      },
+      view(s) {
+        const tn = t => esc(s.teams[t].join(' & '));
+        const thrower = s.teams[s.cur][s.idx[s.cur]];
+        const sym = k => ['', '╱', '✕', 'Ⓧ'][k];
+        const rows = s.cats.map(c => {
+          const a = s.marks[0][c], b = s.marks[1][c];
+          const st = a >= 3 && b >= 3 ? 'shut' : a >= 3 ? 'open0' : b >= 3 ? 'open1' : '';
+          return `<div class="crow ${st}"><span class="mk">${sym(a)}</span><b>${this.catName(c)}${st === 'shut' ? ' <small>closed</small>' : ''}</b><span class="mk">${sym(b)}</span></div>`;
+        }).join('');
+        const team = t => `<div class="cteam t${t} ${s.cur === t ? 'on' : ''}"><span class="pn">${tn(t)}</span><b>${s.pts[t]}</b><small>${esc(s.last[t]) || '&nbsp;'}</small></div>`;
+        const m = s.mult;
+        const num = n => `<button class="key ${n >= 15 ? 'tgt' : 'oth'}" data-act="g" data-a="dart" data-v="${m}:${n}">${m === 'S' ? '' : m}${n}</button>`;
+        return `<p class="eyebrow">Round ${s.round}${s.dt ? ' · with doubles &amp; trebles' : ''}</p>
+          <div class="cteams">${team(0)}${team(1)}</div>
+          <div class="cboard">${rows}</div>
+          <p class="throwing">${esc(thrower)} to throw · dart ${Math.min(s.darts.length + 1, 3)}${s.flash ? ` · <span class="route-inline">${esc(s.flash)}</span>` : ''}</p>
+          <div class="slots cslots">${[0, 1, 2].map(k => { const d = s.darts[k]; return `<span class="slot ${d ? 'filled' : ''}">${d ? `${d.label}${d.note ? ` <small>${esc(d.note)}</small>` : ''}` : ''}</span>`; }).join('')}</div>
+          <div class="seg mults">${[['S', 'Single'], ['D', 'Double'], ['T', 'Treble']].map(([k, l]) => `<button class="${m === k ? 'on' : ''}" data-act="g" data-a="mult" data-v="${k}">${l}</button>`).join('')}</div>
+          <div class="pad cpad6">${[20, 19, 18, 17, 16, 15].map(num).join('')}</div>
+          ${s.dt && m !== 'S' ? `<div class="pad cpad7">${[1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14].map(num).join('')}</div>` : ''}
+          <div class="pad cpad4">
+            <button class="key" data-act="g" data-a="dart" data-v="S:25">25</button>
+            <button class="key" data-act="g" data-a="dart" data-v="D:25">Bull</button>
+            <button class="key miss" data-act="g" data-a="dart" data-v="M:0">Miss</button>
+            <button class="key" data-act="g" data-a="end">Next ›</button>
+          </div>`;
+      },
+      result(s) {
+        const w = s.winner, tn = t => esc(s.teams[t].join(' & '));
+        return {
+          score: 0, targets: {},
+          headline: `🏆 ${s.teams[w].join(' & ')} win${s.teams[w].length === 1 ? 's' : ''}!`,
+          lines: [`${tn(0)}: <b>${s.pts[0]}</b> points`, `${tn(1)}: <b>${s.pts[1]}</b> points`, `${s.round} round${s.round === 1 ? '' : 's'}`]
+        };
+      }
+    },
+
     flash: {
       name: 'Checkout Maths', icon: '🧠', higher: true, unit: '%', offBoard: true,
       blurb: 'No board needed. See a score, call your route, reveal the answer. Missed ones come back sooner.',
@@ -509,7 +621,7 @@
   function finish() {
     const def = GAMES[play.id];
     const res = def.result.call(def, play.state, play.opts);
-    if (def.noSave) { lastResult = { noSave: true, res }; ui.screen = 'result'; render(); return; }
+    if (def.noSave) { lastResult = { noSave: true, res, id: play.id }; ui.screen = 'result'; render(); return; }
     const key = keyOf(play.id, play.opts);
     const prev = db.sessions.filter(s => s.key === key);
     const prevBest = prev.length ? (def.higher ? Math.max(...prev.map(s => s.score)) : Math.min(...prev.map(s => s.score))) : null;
@@ -662,6 +774,30 @@
 
   const FAMILY = ['Mike', 'Claire', 'Sophia', 'Iris', 'Kev', 'Jamie'];
   const MAX_PLAYERS = 6;
+  function cricketSetupView() {
+    const c = ui.cricket;
+    const teamOf = n => c.teams[0].includes(n) ? 0 : c.teams[1].includes(n) ? 1 : -1;
+    const ready = c.teams[0].length && c.teams[1].length;
+    return `<header class="bar"><button class="ghost" data-act="nav" data-v="home">‹ Back</button><span class="title">Cricket</span><span class="ghost" style="visibility:hidden">‹ Back</span></header>
+      <main class="setup">
+        <p class="eyebrow">Teams <span class="muted">Tap in throwing order</span></p>
+        ${FAMILY.map(n => {
+          const t = teamOf(n);
+          return `<div class="tpick"><span class="tname">${n}</span><div class="seg small">${[[-1, 'Out'], [0, 'Team 1'], [1, 'Team 2']].map(([k, l]) =>
+            `<button class="${t === k ? 'on' : ''} ${k >= 0 ? 'tm' + k : 'tmx'}" data-act="cteam" data-v="${n}" data-k="${k}">${l}${t === k && k >= 0 ? ` <small>#${c.teams[k].indexOf(n) + 1}</small>` : ''}</button>`).join('')}</div></div>`;
+        }).join('')}
+        <div class="vs"><span class="t0">${esc(c.teams[0].join(' & ') || 'Team 1')}</span> v <span class="t1">${esc(c.teams[1].join(' & ') || 'Team 2')}</span></div>
+        <label class="toggle"><input type="checkbox" data-act="cdt" ${c.dt ? 'checked' : ''}> Include Doubles and Trebles as targets</label>
+        <button class="wide big-btn" data-act="cstart" ${ready ? '' : 'disabled'}>${ready ? 'Game on! 🏏' : 'Put someone in each team'}</button>
+        <div class="card rules"><p class="eyebrow">How it works</p>
+          <p>Targets: 20 down to 15${c.dt ? ', Doubles (any double), Trebles (any treble)' : ''} and Bull. A single is one mark, a double two, a treble three; outer bull one, bull two.</p>
+          <p>Three marks <b>opens</b> a target for your team, and every extra mark scores. When the other team gets three too, it’s <b>closed</b> for everyone.</p>
+          <p>First team to get three on everything, with at least as many points, wins.</p>
+          ${c.dt ? '<p class="sub">A double or treble on 15–20 counts on its number. Once that number’s closed it counts towards Doubles or Trebles instead.</p>' : ''}
+        </div>
+      </main>`;
+  }
+
   function matchSetupView() {
     const m = ui.match;
     const seg = (k, vals, lab) => `<div class="seg">${vals.map(v => `<button class="${m[k] === v ? 'on' : ''}" data-act="mset" data-k="${k}" data-v="${v}">${lab ? lab(v) : v}</button>`).join('')}</div>`;
@@ -681,8 +817,8 @@
     const c = coach();
     const recent = db.sessions.slice(-4).reverse();
     return `<header class="top"><h1>Oche</h1><p>Practise with purpose.</p></header>
-      <section class="card family"><div class="gh"><span class="icon">🏠</span><div><h3>Family Match</h3><p>201, 301 or 501 for up to six players. Just for fun: nothing is recorded.</p></div></div>
-        <button class="chip" data-act="msetup">Set up a game</button></section>
+      <section class="card family"><div class="gh"><span class="icon">🏠</span><div><h3>Family games</h3><p>201, 301 or 501 for up to six players, or Cricket in two teams. Just for fun: nothing is recorded.</p></div></div>
+        <div class="variants"><button class="chip" data-act="msetup">201 / 301 / 501</button><button class="chip" data-act="csetup">🏏 Cricket</button></div></section>
       <section class="card coach">
         <p class="eyebrow">Coach</p><h2>${c.title}</h2><p>${c.why}</p>
         <ol class="plan">${c.plan.map(([id, o, why]) => `<li><button data-act="start" data-v="${id}" data-o='${JSON.stringify(o)}'><span>${GAMES[id].icon} ${keyName(keyOf(id, o))}</span><small>${why}</small></button></li>`).join('')}</ol>
@@ -712,11 +848,11 @@
   function resultView() {
     if (lastResult.noSave) {
       const r = lastResult.res;
-      return `<main class="result"><p class="eyebrow">Family Match</p>
+      return `<main class="result"><p class="eyebrow">${GAMES[lastResult.id].name}</p>
         <div class="target">${esc(r.headline)}</div>
         <div class="card">${r.lines.map(l => `<p>${l}</p>`).join('')}</div>
         <div class="row"><button class="wide" data-act="rematch">Rematch</button><button class="wide ghost" data-act="nav" data-v="home">Done</button></div>
-        <p class="hint">Rematch moves the throwing order round by one.</p></main>`;
+        <p class="hint">${lastResult.id === 'cricket' ? 'Rematch lets the other team throw first.' : 'Rematch moves the throwing order round by one.'}</p></main>`;
     }
     const { session, res, pb, prevBest, first } = lastResult;
     const def = GAMES[session.game];
@@ -807,6 +943,7 @@
     switch (ui.screen) {
       case 'play': html = playView(); break;
       case 'matchSetup': html = matchSetupView(); break;
+      case 'cricketSetup': html = cricketSetupView(); break;
       case 'result': html = resultView() + nav(); break;
       case 'stats': html = statsView() + nav(); break;
       case 'chart': html = chartView() + nav(); break;
@@ -855,10 +992,29 @@
         say(`${ui.match.players[0]} to throw first. Game on!`, ['first_' + pid(ui.match.players[0]), 'gameon']);
         break;
       case 'rematch': {
-        const o = JSON.parse(JSON.stringify(play.opts));
-        o.players.push(o.players.shift());
-        startGame('x01', o);
-        say(`${o.players[0]} to throw first. Game on!`, ['first_' + pid(o.players[0]), 'gameon']);
+        const o = JSON.parse(JSON.stringify(play.opts)), id = play.id;
+        if (id === 'cricket') o.teams.reverse(); else o.players.push(o.players.shift());
+        startGame(id, o);
+        const first = id === 'cricket' ? o.teams[0][0] : o.players[0];
+        say(`${first} to throw first. Game on!`, ['first_' + pid(first), 'gameon']);
+        break;
+      }
+      case 'csetup':
+        ui.cricket = JSON.parse(JSON.stringify(db.settings.cricket || { teams: [['Mike'], ['Claire']], dt: true }));
+        ui.screen = 'cricketSetup'; window.scrollTo(0, 0); render(); break;
+      case 'cteam': {
+        const k = +el.dataset.k, T = ui.cricket.teams;
+        T[0] = T[0].filter(n => n !== v); T[1] = T[1].filter(n => n !== v);
+        if (k >= 0) T[k].push(v);
+        render(); break;
+      }
+      case 'cdt': ui.cricket.dt = el.checked; break;
+      case 'cstart': {
+        const c = ui.cricket;
+        if (!c.teams[0].length || !c.teams[1].length) break;
+        db.settings.cricket = c; save();
+        startGame('cricket', JSON.parse(JSON.stringify(c))); window.scrollTo(0, 0);
+        say(`${c.teams[0][0]} to throw first. Game on!`, ['first_' + pid(c.teams[0][0]), 'gameon']);
         break;
       }
       case 'export': {
